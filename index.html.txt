@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>旧句子·番茄扫版工作台 v1.1.0</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: { 50: "#fff7ed", 100: "#ffedd5", 200: "#fed7aa", 500: "#f97316", 600: "#ea580c", 700: "#c2410c" }
+          }
+        }
+      }
+    };
+  </script>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col">
+
+  <!-- 暗号锁屏 -->
+  <div id="lock-screen" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/75 backdrop-blur-md p-4">
+    <div id="lock-card" class="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 p-7 text-center space-y-4">
+      <div class="w-12 h-12 mx-auto rounded-2xl bg-brand-500 text-white flex items-center justify-center text-xl font-bold">🔐</div>
+      <h2 class="text-xl font-bold text-slate-900">旧句子·番茄扫版工作台</h2>
+      <p class="text-xs text-slate-500">请输入访问暗号后查看每日榜单与黑马增量</p>
+      <form onsubmit="unlockApp(event)" class="space-y-3">
+        <input type="password" id="lock-input" placeholder="输入访问暗号..." class="w-full px-4 py-3 text-center font-bold tracking-widest border border-slate-300 rounded-2xl focus:outline-none focus:border-brand-500" />
+        <p id="lock-err" class="text-xs text-rose-600 hidden">暗号不对，请重新输入</p>
+        <button type="submit" class="w-full py-3 rounded-2xl text-sm font-bold bg-brand-500 text-white hover:bg-brand-600 cursor-pointer">立即解锁</button>
+      </form>
+      <div id="preview-tip" class="text-[11px] text-amber-600 hidden">当前为临时锁屏预览模式</div>
+    </div>
+  </div>
+
+  <!-- 顶部栏 -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
+    <div class="max-w-[1560px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="text-lg sm:text-xl font-bold text-slate-900">旧句子·番茄扫版工作台</h1>
+          <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-brand-50 text-brand-600 border border-brand-200">v1.1.0</span>
+        </div>
+        <p class="text-xs text-slate-500">快照日期：<span id="snap-date">2026-12-16</span> · 更新时间：<span id="upd-time">--:--:--</span></p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button onclick="openShareModal()" class="px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-900 text-white hover:bg-slate-800 cursor-pointer">分享与暗号</button>
+        <input type="file" id="file-input" accept=".json" multiple class="hidden" />
+        <button onclick="document.getElementById('file-input').click()" class="px-3 py-2 rounded-xl text-xs sm:text-sm font-medium bg-white border border-slate-200 hover:border-brand-300 cursor-pointer">导入 JSON</button>
+        <button onclick="exportCSV()" class="px-3 py-2 rounded-xl text-xs sm:text-sm font-medium bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer">导出日报</button>
+        <button onclick="refreshAll(true)" class="px-3 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-100 hover:bg-slate-200 cursor-pointer">同步/重置</button>
+      </div>
+    </div>
+    <div id="data-banner" class="bg-amber-50 border-t border-amber-200 px-4 sm:px-6 py-1.5 text-xs text-amber-800">
+      <div class="max-w-[1560px] mx-auto flex items-center justify-between">
+        <span id="data-banner-text">正在检查云端数据 ./data/today.json ...</span>
+        <button onclick="refreshAll(true)" class="underline font-semibold cursor-pointer">重新读取</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主体 -->
+  <main class="flex-1 max-w-[1560px] w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
+    <!-- 分频道 KPI 左右轮播 -->
+    <section id="kpi-box" class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="text-sm font-bold text-slate-800">分频道雷达统计：</span>
+          <div id="kpi-pills" class="flex items-center gap-1.5"></div>
+        </div>
+        <div class="flex items-center gap-2 text-xs">
+          <button onclick="togglePlay()" id="play-btn" class="px-2.5 py-1 rounded-lg bg-brand-50 text-brand-700 border border-brand-200 font-medium cursor-pointer">自动轮播：开</button>
+          <button onclick="prevSlide()" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 cursor-pointer">◀</button>
+          <button onclick="nextSlide()" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 cursor-pointer">▶</button>
+        </div>
+      </div>
+      <div id="kpi-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"></div>
+    </section>
+
+    <!-- 频道与黑马阈值滑块 -->
+    <section class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div id="channel-btns" class="flex flex-wrap items-center gap-1.5"></div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="rank-select" onchange="onRankSelect(this.value)" class="px-3 py-1.5 rounded-xl text-xs border border-slate-200 bg-slate-50">
+            <option value="全部榜单">全部榜单</option>
+            <option value="新书榜">新书榜</option>
+            <option value="飙升榜">飙升榜</option>
+            <option value="阅读榜">阅读榜</option>
+          </select>
+          <select id="sort-select" onchange="onSortSelect(this.value)" class="px-3 py-1.5 rounded-xl text-xs border border-slate-200 bg-slate-50">
+            <option value="delta_desc">按在读日增量（高→低）</option>
+            <option value="read_desc">按当前在读（高→低）</option>
+            <option value="fav_desc">按收藏数（高→低）</option>
+            <option value="score_desc">按评分（高→低）</option>
+            <option value="jump_desc">按排名跃升（高→低）</option>
+            <option value="words_asc">按字数（少→多）</option>
+          </select>
+          <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200 cursor-pointer">
+            <input type="checkbox" id="only-dh" onchange="onOnlyDH(this.checked)" />
+            <span>仅看黑马</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-3 pt-2 border-t border-slate-100">
+        <div>
+          <label class="block text-xs text-slate-600 mb-1">关键词搜索（书名/作者/标签）</label>
+          <input type="text" id="kw-input" oninput="onKW(this.value)" placeholder="输入关键词..." class="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:border-brand-500" />
+        </div>
+        <div>
+          <div class="flex justify-between text-xs text-slate-600 mb-1">
+            <span>黑马字数上限</span>
+            <strong id="t-words-val" class="text-brand-600">30 万字</strong>
+          </div>
+          <input type="range" min="5" max="100" step="5" value="30" oninput="onSlider('maxWords', this.value)" class="w-full accent-brand-500" />
+        </div>
+        <div>
+          <div class="flex justify-between text-xs text-slate-600 mb-1">
+            <span>单日最低在读增量</span>
+            <strong id="t-delta-val" class="text-brand-600">2.0 万/日</strong>
+          </div>
+          <input type="range" min="0.5" max="10" step="0.5" value="2" oninput="onSlider('minReadDelta', this.value)" class="w-full accent-brand-500" />
+        </div>
+        <div>
+          <div class="flex justify-between text-xs text-slate-600 mb-1">
+            <span>最低排名跃升位数</span>
+            <strong id="t-jump-val" class="text-brand-600">10 位</strong>
+          </div>
+          <input type="range" min="1" max="50" step="1" value="10" oninput="onSlider('minRankJump', this.value)" class="w-full accent-brand-500" />
+        </div>
+      </div>
+    </section>
+
+    <!-- 左表 + 右热词 -->
+    <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+      <section class="xl:col-span-9 bg-white rounded-2xl border border-slate-200 overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <div class="text-xs text-slate-600">
+            展示 <strong id="show-cnt">0</strong> 本 · 命中黑马 <strong id="dh-cnt" class="text-rose-600">0</strong> 本（黑马行自动标红）
+          </div>
+          <button onclick="copyPrompt()" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-brand-500 text-white hover:bg-brand-600 cursor-pointer">
+            复制资深主编爆款拆解指令（<span id="pick-cnt">Top 10</span>）
+          </button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-slate-50 text-slate-600 border-b border-slate-200">
+                <th class="py-2.5 px-2.5 w-8"><input type="checkbox" onchange="toggleAll(this.checked)" /></th>
+                <th class="py-2.5 px-2.5">排名/变化</th>
+                <th class="py-2.5 px-2.5">书名 / 作者 / 标签</th>
+                <th class="py-2.5 px-2.5">频道/榜单</th>
+                <th class="py-2.5 px-2.5 text-right">评分</th>
+                <th class="py-2.5 px-2.5 text-right">收藏</th>
+                <th class="py-2.5 px-2.5 text-right">字数(万)</th>
+                <th class="py-2.5 px-2.5 text-right">在读(万)</th>
+                <th class="py-2.5 px-2.5 text-right">日增量(万)</th>
+                <th class="py-2.5 px-2.5">上架</th>
+                <th class="py-2.5 px-2.5 text-center">操作</th>
+              </tr>
+            </thead>
+            <tbody id="table-body" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <aside class="xl:col-span-3 bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-slate-800">高频热词 Top 15</h2>
+          <button onclick="clearKW()" id="clear-kw-btn" class="hidden text-[11px] text-brand-600 underline cursor-pointer">清除筛选</button>
+        </div>
+        <p class="text-[11px] text-slate-500">点击热词即可联动过滤左侧书单</p>
+        <div id="hotwords-box" class="flex flex-wrap gap-1.5"></div>
+      </aside>
+    </div>
+  </main>
+
+  <footer class="bg-white border-t border-slate-200 mt-8 py-4 px-4 sm:px-6 text-xs text-slate-500">
+    <div class="max-w-[1560px] mx-auto flex flex-wrap items-center justify-between gap-2">
+      <span>旧句子·番茄扫版工作台 · <strong>v1.1.0</strong></span>
+      <span>快照日期：<strong id="foot-date">2026-12-16</strong> | 更新时间：<strong id="foot-time">--:--:--</strong></span>
+    </div>
+  </footer>
+
+  <!-- 分享与暗号弹窗 -->
+  <div id="share-modal" onclick="closeShareModal()" class="fixed inset-0 z-50 bg-slate-900/50 hidden items-center justify-center p-4">
+    <div onclick="event.stopPropagation()" class="w-full max-w-xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <h3 class="text-base font-bold">分享链接、手机主屏与暗号预览</h3>
+        <button onclick="closeShareModal()" class="text-slate-300 hover:text-white text-lg cursor-pointer">✕</button>
+      </div>
+      <div class="p-6 space-y-4 text-xs">
+        <div class="space-y-1.5">
+          <label class="font-bold text-slate-700 block">1. 复制当前在线网址</label>
+          <div class="flex gap-2">
+            <input type="text" id="share-url" readonly class="flex-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono" />
+            <button onclick="copyUrl()" class="px-4 py-2 rounded-xl font-bold bg-brand-500 text-white hover:bg-brand-600 cursor-pointer">复制网址</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+            <div class="font-bold text-slate-800 mb-1">iPhone（Safari）添加到主屏幕</div>
+            <p class="text-slate-600 leading-relaxed">用 Safari 打开网址 → 点底部中间「分享 ⬆️」→ 向上滑选「添加到主屏幕」→ 点右上角「添加」。</p>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+            <div class="font-bold text-slate-800 mb-1">Android 添加到主屏幕</div>
+            <p class="text-slate-600 leading-relaxed">用浏览器打开网址 → 点右上角或底部「⋮ 菜单」→ 选「添加到主屏幕」或「安装应用」。</p>
+          </div>
+        </div>
+        <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-2">
+          <div class="font-bold text-slate-800">3. 临时输入暗号预览锁屏效果</div>
+          <div class="flex flex-wrap gap-2">
+            <input type="text" id="preview-code-input" placeholder="输入临时暗号，如 8888" class="flex-1 min-w-[160px] px-3 py-2 bg-white border border-amber-300 rounded-xl" />
+            <button onclick="startPreviewLock()" class="px-3.5 py-2 rounded-xl font-bold bg-slate-900 text-white cursor-pointer">预览锁屏</button>
+            <button onclick="clearPreviewLock()" class="px-3 py-2 rounded-xl bg-white border border-slate-300 cursor-pointer">清除测试</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 详情弹窗 -->
+  <div id="detail-modal" onclick="closeDetail()" class="fixed inset-0 z-50 bg-slate-900/50 hidden items-center justify-center p-4">
+    <div onclick="event.stopPropagation()" id="detail-body" class="w-full max-w-xl bg-white rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4"></div>
+  </div>
+
+  <!-- 提示条 -->
+  <div id="toast-box" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    const APP_CONFIG = {
+      version: "v1.1.0",
+      accessPasscode: "888",
+      todayJsonPath: "./data/today.json",
+      yesterdayJsonPath: "./data/yesterday.json"
+    };
+
+    const DEMO_DATA = [
+      { id: "1", rankType: "飙升榜", channel: "短篇", category: "现言脑洞", rank: 2, rankChange: 18, title: "离婚当天，我把百亿家产捐给了前夫白月光", author: "林晚星", score: 9.4, favCount: 68000, wordCount: 6.8, currentRead: 11.4, readDelta: 4.2, publishTime: "2026-12-10", tags: ["打脸虐渣", "追妻火葬场", "短篇爽文"], intro: "签下离婚协议那刻，她把信托受益人改成了前夫心尖宠。", url: "https://fanqienovel.com" },
+      { id: "2", rankType: "新书榜", channel: "短篇", category: "悬疑脑洞", rank: 4, rankChange: 14, title: "我在规则怪谈里当宿管阿姨", author: "周清越", score: 9.2, favCount: 52000, wordCount: 8.5, currentRead: 9.6, readDelta: 3.1, publishTime: "2026-12-12", tags: ["规则怪谈", "无敌流", "脑洞"], intro: "午夜十二点后禁止开门？查寝时间到了。", url: "https://fanqienovel.com" },
+      { id: "3", rankType: "阅读榜", channel: "短篇", category: "现代言情", rank: 3, rankChange: 5, title: "假千金转身继承亿万遗产", author: "叶楚楚", score: 8.9, favCount: 41000, wordCount: 7.2, currentRead: 8.4, readDelta: 1.5, publishTime: "2026-12-08", tags: ["打脸虐渣", "假千金"], intro: "真千金归来那天，她拎着行李箱潇洒离开。", url: "https://fanqienovel.com" },
+      { id: "4", rankType: "飙升榜", channel: "女频", category: "宫斗宅斗", rank: 3, rankChange: 16, title: "重生后我成了暴君的掌心娇", author: "沈知夏", score: 9.5, favCount: 142000, wordCount: 24.5, currentRead: 18.8, readDelta: 3.8, publishTime: "2026-11-28", tags: ["重生", "暴君", "双向奔赴"], intro: "前世惨死冷宫，今生步步为营却成了暴君软肋。", url: "https://fanqienovel.com" },
+      { id: "5", rankType: "新书榜", channel: "女频", category: "现言甜宠", rank: 6, rankChange: 12, title: "京圈太子爷的替嫁小甜妻", author: "苏念安", score: 9.1, favCount: 96000, wordCount: 19.2, currentRead: 13.5, readDelta: 2.6, publishTime: "2026-12-02", tags: ["甜宠", "先婚后爱", "马甲"], intro: "替姐嫁入豪门本以为守活寡，没想到夜夜被哄。", url: "https://fanqienovel.com" },
+      { id: "6", rankType: "阅读榜", channel: "女频", category: "古言脑洞", rank: 1, rankChange: 3, title: "满级医妃靠系统在逃荒路杀疯了", author: "顾云舒", score: 9.6, favCount: 310000, wordCount: 58.0, currentRead: 46.2, readDelta: 5.4, publishTime: "2026-10-15", tags: ["系统", "逃荒", "医术"], intro: "现代医圣带着物资系统穿成灾荒农女。", url: "https://fanqienovel.com" },
+      { id: "7", rankType: "飙升榜", channel: "女频", category: "现言脑洞", rank: 7, rankChange: 15, title: "读心术曝光后，全家都来宠我", author: "许星河", score: 9.2, favCount: 79000, wordCount: 16.5, currentRead: 11.9, readDelta: 2.8, publishTime: "2026-12-03", tags: ["读心术", "团宠", "甜宠"], intro: "哥哥们听见她心声后全员变妹控。", url: "https://fanqienovel.com" },
+      { id: "8", rankType: "飙升榜", channel: "男频", category: "都市高武", rank: 2, rankChange: 19, title: "气血归零？我反手献祭寿元斩神明", author: "陈默白", score: 9.3, favCount: 185000, wordCount: 27.4, currentRead: 22.1, readDelta: 4.9, publishTime: "2026-11-20", tags: ["高武", "杀伐果断", "献祭流"], intro: "觉醒禁忌献祭神通，一刀斩出人族曙光。", url: "https://fanqienovel.com" },
+      { id: "9", rankType: "新书榜", channel: "男频", category: "玄幻脑洞", rank: 5, rankChange: 11, title: "开局签到荒古圣体，师姐求我别下山", author: "陆沉渊", score: 9.0, favCount: 88000, wordCount: 21.0, currentRead: 14.7, readDelta: 2.3, publishTime: "2026-12-05", tags: ["无敌", "签到", "师姐"], intro: "隐居后山百年，修为通天却低调做人。", url: "https://fanqienovel.com" },
+      { id: "10", rankType: "阅读榜", channel: "男频", category: "都市日常", rank: 1, rankChange: 2, title: "神豪：从拯救濒危老字号开始", author: "赵子昂", score: 9.5, favCount: 420000, wordCount: 76.5, currentRead: 59.0, readDelta: 6.1, publishTime: "2026-09-18", tags: ["神豪", "商业", "日常"], intro: "盘活百年老店，打造超级商业帝国。", url: "https://fanqienovel.com" }
+    ];
+
+    const state = {
+      books: [],
+      snapDate: "2026-12-16",
+      channel: "全部频道",
+      rankType: "全部榜单",
+      onlyDH: false,
+      kw: "",
+      sort: "delta_desc",
+      th: { maxWords: 30, minReadDelta: 2.0, minRankJump: 10 },
+      picked: new Set(),
+      slideIdx: 0,
+      channels: ["短篇", "女频", "男频"],
+      autoPlay: true,
+      timer: null
+    };
+
+    function currentCode() {
+      const temp = sessionStorage.getItem("fq_temp_code") || "";
+      if (temp) return { code: temp, preview: true };
+      return { code: (APP_CONFIG.accessPasscode || "").trim(), preview: false };
+    }
+
+    function applyLock() {
+      const { code, preview } = currentCode();
+      const screen = document.getElementById("lock-screen");
+      const tip = document.getElementById("preview-tip");
+      if (!code) { screen.classList.add("hidden"); screen.classList.remove("flex"); return; }
+      const ok = localStorage.getItem("fq_unlocked") === code;
+      if (!preview && ok) { screen.classList.add("hidden"); screen.classList.remove("flex"); return; }
+      document.getElementById("lock-input").value = "";
+      document.getElementById("lock-err").classList.add("hidden");
+      tip.classList.toggle("hidden", !preview);
+      screen.classList.remove("hidden");
+      screen.classList.add("flex");
+    }
+
+    function unlockApp(e) {
+      e.preventDefault();
+      const { code, preview } = currentCode();
+      if (document.getElementById("lock-input").value.trim() === code) {
+        if (preview) sessionStorage.removeItem("fq_temp_code");
+        else localStorage.setItem("fq_unlocked", code);
+        applyLock();
+        toast("解锁成功", "ok");
+      } else {
+        document.getElementById("lock-err").classList.remove("hidden");
+      }
+    }
+
+    function startPreviewLock() {
+      const v = document.getElementById("preview-code-input").value.trim();
+      if (!v) return toast("请先输入临时暗号", "err");
+      sessionStorage.setItem("fq_temp_code", v);
+      closeShareModal();
+      applyLock();
+    }
+
+    function clearPreviewLock() {
+      sessionStorage.removeItem("fq_temp_code");
+      localStorage.removeItem("fq_unlocked");
+      applyLock();
+      toast("已清除测试暗号", "info");
+    }
+
+    function openShareModal() {
+      document.getElementById("share-url").value = window.location.href;
+      document.getElementById("share-modal").classList.remove("hidden");
+      document.getElementById("share-modal").classList.add("flex");
+    }
+    function closeShareModal() {
+      document.getElementById("share-modal").classList.add("hidden");
+      document.getElementById("share-modal").classList.remove("flex");
+    }
+    function copyUrl() {
+      navigator.clipboard?.writeText(window.location.href).catch(() => {});
+      toast("网址已复制", "ok");
+    }
+
+    function numVal(v) {
+      if (typeof v === "number") return v;
+      if (!v) return 0;
+      const m = String(v).replace(/,/g, "").match(/([\d.]+)\s*(万|亿|k|K)?/);
+      if (!m) return 0;
+      const n = parseFloat(m[1]);
+      if (m[2] === "万") return n * 10000;
+      if (m[2] === "亿") return n * 100000000;
+      if (m[2] === "k" || m[2] === "K") return n * 1000;
+      return n;
+    }
+
+    function normList(raw) {
+      const arr = Array.isArray(raw) ? raw : (raw?.data || []);
+      return arr.map((x, i) => {
+        const w = numVal(x.word_count ?? x.words ?? x.wordCount);
+        const r = numVal(x.read_count ?? x.reading_count ?? x.current_read ?? x.currentRead);
+        const d = numVal(x.read_delta ?? x.readDelta);
+        const tags = Array.isArray(x.tags) ? x.tags : String(x.tags || "").split(/[\/,，、]/).map(s => s.trim()).filter(Boolean);
+        return {
+          id: x.id || x.book_id || `id_${i}_${Math.random().toString(36).slice(2, 6)}`,
+          rankType: x.rank_type || x.rankType || "飙升榜",
+          channel: x.channel || "男频",
+          category: x.category || "综合",
+          rank: Number(x.rank ?? x.current_rank ?? (i + 1)),
+          rankChange: x.rank_change ?? x.rankChange ?? 0,
+          title: String(x.title || x.book_name || "未命名").trim(),
+          author: String(x.author || x.author_name || "未知").trim(),
+          score: Number(x.score ?? x.rating ?? 9.0),
+          favCount: Math.round(numVal(x.fav_count ?? x.favorite_count ?? x.favCount)),
+          wordCount: w > 200 ? Number((w / 10000).toFixed(2)) : Number(w.toFixed(2)),
+          currentRead: r > 200 ? Number((r / 10000).toFixed(2)) : Number(r.toFixed(2)),
+          readDelta: d > 50 ? Number((d / 10000).toFixed(2)) : Number(d.toFixed(2)),
+          publishTime: x.publish_time || x.publishTime || "-",
+          tags,
+          intro: x.intro || x.abstract || "",
+          url: x.url || x.book_url || "https://fanqienovel.com"
+        };
+      });
+    }
+
+    function compareDays(todayList, yestList) {
+      const rMap = new Map();
+      const readMap = new Map();
+      yestList.forEach(b => {
+        rMap.set(`${b.rankType}_${b.channel}_${b.title}_${b.author}`, b.rank);
+        const k = `${b.title}_${b.author}`;
+        readMap.set(k, Math.max(readMap.get(k) || 0, b.currentRead));
+      });
+      return todayList.map(b => {
+        const rk = `${b.rankType}_${b.channel}_${b.title}_${b.author}`;
+        const bk = `${b.title}_${b.author}`;
+        return {
+          ...b,
+          rankChange: rMap.has(rk) ? (rMap.get(rk) - b.rank) : "新上榜",
+          readDelta: readMap.has(bk) ? Number((b.currentRead - readMap.get(bk)).toFixed(2)) : b.currentRead
+        };
+      });
+    }
+
+    async function loadCloud(showTip = false) {
+      const t = Date.now();
+      const banner = document.getElementById("data-banner");
+      const txt = document.getElementById("data-banner-text");
+      try {
+        const res = await fetch(`${APP_CONFIG.todayJsonPath}?t=${t}`, { cache: "no-store" });
+        if (!res.ok) throw new Error();
+        const raw = await res.json();
+        let list = normList(raw);
+        if (!list.length) throw new Error();
+
+        let hasY = false;
+        try {
+          const yRes = await fetch(`${APP_CONFIG.yesterdayJsonPath}?t=${t}`, { cache: "no-store" });
+          if (yRes.ok) {
+            const yList = normList(await yRes.json());
+            if (yList.length) { list = compareDays(list, yList); hasY = true; }
+          }
+        } catch (_) {}
+
+        state.books = list;
+        const d = (!Array.isArray(raw) && (raw.date || raw.snapshot_date)) || new Date().toISOString().slice(0, 10);
+        setTime(d);
+        banner.className = "bg-emerald-50 border-t border-emerald-200 px-4 sm:px-6 py-1.5 text-xs text-emerald-800";
+        txt.textContent = hasY
+          ? `已读取云端 ./data/today.json 与 yesterday.json（共 ${list.length} 本，已算昨日增量）`
+          : `已读取云端 ./data/today.json（共 ${list.length} 本）`;
+        render();
+        if (showTip) toast("云端数据已更新", "ok");
+      } catch (_) {
+        state.books = JSON.parse(JSON.stringify(DEMO_DATA));
+        setTime("2026-12-16");
+        banner.className = "bg-amber-50 border-t border-amber-200 px-4 sm:px-6 py-1.5 text-xs text-amber-800";
+        txt.textContent = "未检测到 ./data/today.json，当前显示 10 本内置演示数据";
+        render();
+        if (showTip) toast("当前为演示数据模式", "info");
+      }
+    }
+
+    function setTime(d) {
+      state.snapDate = d;
+      const now = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+      ["snap-date", "foot-date"].forEach(id => document.getElementById(id).textContent = d);
+      ["upd-time", "foot-time"].forEach(id => document.getElementById(id).textContent = now);
+    }
+
+    document.getElementById("file-input").addEventListener("change", async (e) => {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      try {
+        const items = await Promise.all(files.map(async f => ({ name: f.name, list: normList(JSON.parse(await f.text())) })));
+        if (items.length >= 2) {
+          items.sort((a, b) => a.name.localeCompare(b.name));
+          state.books = compareDays(items[items.length - 1].list, items[items.length - 2].list);
+        } else {
+          state.books = items[0].list;
+        }
+        setTime(new Date().toISOString().slice(0, 10));
+        document.getElementById("data-banner").className = "bg-blue-50 border-t border-blue-200 px-4 sm:px-6 py-1.5 text-xs text-blue-800";
+        document.getElementById("data-banner-text").textContent = `已导入本地文件：${items.map(x => x.name).join(" + ")}`;
+        render();
+        toast("导入成功", "ok");
+      } catch (_) {
+        toast("JSON 格式有误", "err");
+      } finally {
+        e.target.value = "";
+      }
+    });
+
+    function isDH(b) {
+      return b.wordCount > 0 && b.wordCount <= state.th.maxWords &&
+        (b.readDelta >= state.th.minReadDelta || (typeof b.rankChange === "number" && b.rankChange >= state.th.minRankJump));
+    }
+
+    function filtered() {
+      return state.books.filter(b => {
+        if (state.channel !== "全部频道" && b.channel !== state.channel) return false;
+        if (state.rankType !== "全部榜单" && b.rankType !== state.rankType) return false;
+        if (state.onlyDH && !isDH(b)) return false;
+        if (state.kw) {
+          const k = state.kw.toLowerCase();
+          if (!`${b.title} ${b.author} ${b.category} ${b.tags.join(" ")}`.toLowerCase().includes(k)) return false;
+        }
+        return true;
+      }).sort((a, b) => {
+        if (state.sort === "read_desc") return b.currentRead - a.currentRead;
+        if (state.sort === "fav_desc") return b.favCount - a.favCount;
+        if (state.sort === "score_desc") return b.score - a.score;
+        if (state.sort === "jump_desc") return (typeof b.rankChange === "number" ? b.rankChange : -999) - (typeof a.rankChange === "number" ? a.rankChange : -999);
+        if (state.sort === "words_asc") return a.wordCount - b.wordCount;
+        return b.readDelta - a.readDelta;
+      });
+    }
+
+    function render() {
+      // KPI 轮播
+      const ch = state.channels[state.slideIdx];
+      document.getElementById("kpi-pills").innerHTML = state.channels.map((c, i) =>
+        `<button onclick="goSlide(${i})" class="px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${i === state.slideIdx ? "bg-brand-500 text-white" : "bg-slate-100 text-slate-600"}">${c}</button>`
+      ).join("");
+      const sub = state.books.filter(b => b.channel === ch);
+      const dhs = sub.filter(isDH);
+      const topB = [...sub].sort((a, b) => b.readDelta - a.readDelta)[0];
+      const avgW = dhs.length ? (dhs.reduce((s, x) => s + x.wordCount, 0) / dhs.length).toFixed(1) : "0.0";
+      document.getElementById("kpi-grid").innerHTML = `
+        <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/70"><div class="text-xs text-slate-500">${ch} · 榜单书目</div><div class="text-2xl font-bold mt-1">${sub.length} <span class="text-xs font-normal">本</span></div></div>
+        <div class="p-3.5 rounded-2xl bg-rose-50 border border-rose-200/70"><div class="text-xs text-rose-600">${ch} · 黑马潜力书</div><div class="text-2xl font-bold text-rose-700 mt-1">${dhs.length} <span class="text-xs font-normal">本</span></div></div>
+        <div class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200/70"><div class="text-xs text-amber-700">${ch} · 最高日增在读</div><div class="text-2xl font-bold text-amber-800 mt-1">+${topB ? topB.readDelta : 0} <span class="text-xs font-normal">万</span></div><div class="text-[11px] text-slate-600 truncate">${topB ? topB.title : "-"}</div></div>
+        <div class="p-3.5 rounded-2xl bg-blue-50 border border-blue-200/70"><div class="text-xs text-blue-700">${ch} · 黑马平均字数</div><div class="text-2xl font-bold text-blue-800 mt-1">${avgW} <span class="text-xs font-normal">万字</span></div></div>
+      `;
+
+      // 频道按钮（全部频道 / 短篇 / 女频 / 男频）
+      document.getElementById("channel-btns").innerHTML = ["全部频道", "短篇", "女频", "男频"].map(c =>
+        `<button onclick="pickChannel('${c}')" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer ${state.channel === c ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600"}">${c}</button>`
+      ).join("");
+
+      // 表格
+      const rows = filtered();
+      document.getElementById("show-cnt").textContent = rows.length;
+      document.getElementById("dh-cnt").textContent = rows.filter(isDH).length;
+      document.getElementById("pick-cnt").textContent = state.picked.size ? `已选 ${state.picked.size} 本` : "Top 10";
+
+      document.getElementById("table-body").innerHTML = rows.length ? rows.map(b => {
+        const dh = isDH(b);
+        const chg = typeof b.rankChange === "number" ? (b.rankChange > 0 ? `↑+${b.rankChange}` : `${b.rankChange}`) : (b.rankChange || "-");
+        return `<tr class="${dh ? "bg-rose-50/80 text-rose-950 font-medium" : "hover:bg-slate-50"}">
+          <td class="py-2.5 px-2.5"><input type="checkbox" ${state.picked.has(b.id) ? "checked" : ""} onchange="pickOne('${b.id}', this.checked)" /></td>
+          <td class="py-2.5 px-2.5 whitespace-nowrap"><strong>#${b.rank}</strong> <span class="text-[11px] ${dh ? "text-rose-600 font-bold" : "text-slate-500"}">${chg}</span></td>
+          <td class="py-2.5 px-2.5 max-w-xs"><div class="font-semibold truncate">${dh ? "🔥 " : ""}${b.title}</div><div class="text-[11px] text-slate-500 truncate">${b.author} · ${b.tags.join(" / ")}</div></td>
+          <td class="py-2.5 px-2.5 whitespace-nowrap">${b.channel} · ${b.rankType}</td>
+          <td class="py-2.5 px-2.5 text-right">${b.score}</td>
+          <td class="py-2.5 px-2.5 text-right">${(b.favCount / 10000).toFixed(1)}万</td>
+          <td class="py-2.5 px-2.5 text-right">${b.wordCount}</td>
+          <td class="py-2.5 px-2.5 text-right">${b.currentRead}</td>
+          <td class="py-2.5 px-2.5 text-right font-bold text-rose-600">+${b.readDelta}</td>
+          <td class="py-2.5 px-2.5 whitespace-nowrap text-slate-500">${b.publishTime}</td>
+          <td class="py-2.5 px-2.5 text-center whitespace-nowrap space-x-1">
+            <button onclick="openDetail('${b.id}')" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 cursor-pointer">详情</button>
+            <a href="${b.url}" target="_blank" rel="noopener noreferrer" class="inline-block px-2 py-1 rounded-lg bg-brand-500 text-white">直达</a>
+          </td>
+        </tr>`;
+      }).join("") : `<tr><td colspan="11" class="py-8 text-center text-slate-400">没有符合条件的书目</td></tr>`;
+
+      // 热词 Top 15
+      const map = new Map();
+      rows.forEach(b => b.tags.forEach(t => map.set(t, (map.get(t) || 0) + 1)));
+      const top15 = [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15);
+      document.getElementById("clear-kw-btn").classList.toggle("hidden", !state.kw);
+      document.getElementById("hotwords-box").innerHTML = top15.map(([w, c]) =>
+        `<button onclick="tapWord('${w.replace(/'/g, "\\'")}')" class="px-2.5 py-1 rounded-full text-xs cursor-pointer ${state.kw === w ? "bg-brand-500 text-white font-bold" : "bg-slate-100 hover:bg-brand-50"}">${w} ${c}</button>`
+      ).join("");
+    }
+
+    function goSlide(i) { state.slideIdx = (i + state.channels.length) % state.channels.length; render(); }
+    function prevSlide() { goSlide(state.slideIdx - 1); }
+    function nextSlide() { goSlide(state.slideIdx + 1); }
+    function togglePlay() {
+      state.autoPlay = !state.autoPlay;
+      document.getElementById("play-btn").textContent = `自动轮播：${state.autoPlay ? "开" : "关"}`;
+      runTimer();
+    }
+    function runTimer() {
+      clearInterval(state.timer);
+      if (state.autoPlay) state.timer = setInterval(nextSlide, 5000);
+    }
+
+    function pickChannel(c) { state.channel = c; render(); }
+    function onRankSelect(v) { state.rankType = v; render(); }
+    function onSortSelect(v) { state.sort = v; render(); }
+    function onOnlyDH(v) { state.onlyDH = v; render(); }
+    function onKW(v) { state.kw = v.trim(); render(); }
+    function tapWord(w) { state.kw = state.kw === w ? "" : w; document.getElementById("kw-input").value = state.kw; render(); }
+    function clearKW() { state.kw = ""; document.getElementById("kw-input").value = ""; render(); }
+
+    function onSlider(k, v) {
+      state.th[k] = parseFloat(v);
+      document.getElementById("t-words-val").textContent = `${state.th.maxWords} 万字`;
+      document.getElementById("t-delta-val").textContent = `${state.th.minReadDelta} 万/日`;
+      document.getElementById("t-jump-val").textContent = `${state.th.minRankJump} 位`;
+      render();
+    }
+
+    function pickOne(id, checked) { checked ? state.picked.add(id) : state.picked.delete(id); render(); }
+    function toggleAll(checked) {
+      const rows = filtered();
+      if (checked) rows.forEach(b => state.picked.add(b.id));
+      else state.picked.clear();
+      render();
+    }
+
+    function openDetail(id) {
+      const b = state.books.find(x => x.id === id);
+      if (!b) return;
+      document.getElementById("detail-body").innerHTML = `
+        <div class="flex justify-between items-start gap-3">
+          <div>
+            <div class="text-xs text-brand-600 font-semibold">${b.channel} · ${b.rankType} · #${b.rank}</div>
+            <h3 class="text-lg font-bold mt-0.5">${b.title}</h3>
+            <p class="text-xs text-slate-500">作者：${b.author} · 字数：${b.wordCount}万 · 在读：${b.currentRead}万 · 日增：+${b.readDelta}万</p>
+          </div>
+          <button onclick="closeDetail()" class="text-slate-400 text-lg cursor-pointer">✕</button>
+        </div>
+        <p class="text-xs text-slate-700 bg-slate-50 p-3.5 rounded-2xl leading-relaxed">${b.intro || "暂无简介"}</p>
+        <div class="flex justify-end"><a href="${b.url}" target="_blank" rel="noopener noreferrer" class="px-4 py-2 rounded-xl text-xs font-bold bg-brand-500 text-white">打开作品页</a></div>
+      `;
+      document.getElementById("detail-modal").classList.remove("hidden");
+      document.getElementById("detail-modal").classList.add("flex");
+    }
+    function closeDetail() {
+      document.getElementById("detail-modal").classList.add("hidden");
+      document.getElementById("detail-modal").classList.remove("flex");
+    }
+
+    function copyPrompt() {
+      const rows = filtered();
+      const targets = state.picked.size ? rows.filter(b => state.picked.has(b.id)) : rows.filter(isDH).slice(0, 10);
+      const list = targets.length ? targets : rows.slice(0, 10);
+      if (!list.length) return toast("暂无书单", "err");
+      const text = [
+        "你是拥有10年网文爆款经验的资深主编，请拆解以下番茄小说榜单书目的爆款共性与开篇钩子：",
+        ...list.map((b, i) => `${i + 1}. 《${b.title}》（${b.channel}/${b.rankType}，字数${b.wordCount}万，在读${b.currentRead}万，日增+${b.readDelta}万，标签：${b.tags.join("、")}）——${b.intro}`)
+      ].join("\n");
+      navigator.clipboard?.writeText(text).catch(() => {});
+      toast(`已复制 ${list.length} 本书拆解指令`, "ok");
+    }
+
+    function exportCSV() {
+      const rows = filtered();
+      if (!rows.length) return toast("没有可导出的内容", "err");
+      const esc = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const head = ["黑马标记", "榜单类型", "频道", "分类", "当前排名", "排名变化", "书名", "作者", "评分", "当前在读(万)", "在读日增量(万)", "收藏数", "字数(万)", "上架时间", "标签", "直达链接"];
+      const lines = [head.map(esc).join(",")];
+      rows.forEach(b => lines.push([
+        isDH(b) ? "🔥黑马潜力" : "", b.rankType, b.channel, b.category, b.rank, b.rankChange,
+        b.title, b.author, b.score, b.currentRead, b.readDelta, b.favCount, b.wordCount, b.publishTime, b.tags.join("/"), b.url
+      ].map(esc).join(",")));
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" }));
+      a.download = `番茄扫版日报_${state.snapDate}.csv`;
+      a.click();
+      toast("已导出 CSV 日报", "ok");
+    }
+
+    function refreshAll(tip) {
+      state.channel = "全部频道";
+      state.rankType = "全部榜单";
+      state.onlyDH = false;
+      state.kw = "";
+      state.picked.clear();
+      document.getElementById("kw-input").value = "";
+      document.getElementById("only-dh").checked = false;
+      loadCloud(tip);
+    }
+
+    function toast(msg, type = "info") {
+      const d = document.createElement("div");
+      const cls = type === "ok" ? "bg-emerald-600 text-white" : type === "err" ? "bg-rose-600 text-white" : "bg-slate-900 text-white";
+      d.className = `px-4 py-2.5 rounded-2xl text-xs font-semibold shadow-lg ${cls}`;
+      d.textContent = msg;
+      document.getElementById("toast-box").appendChild(d);
+      setTimeout(() => d.remove(), 2500);
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      applyLock();
+      loadCloud(false);
+      runTimer();
+    });
+  </script>
+</body>
+</html>
