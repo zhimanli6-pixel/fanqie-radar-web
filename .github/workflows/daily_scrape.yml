@@ -1,0 +1,47 @@
+name: Daily Fanqie Radar Scrape
+
+on:
+  schedule:
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  scrape-fanqie:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Clone WindXRan/fanqie-radar and install dependencies
+        run: |
+          git clone https://github.com/WindXRan/fanqie-radar.git /tmp/fanqie-radar
+          if [ -f "/tmp/fanqie-radar/requirements.txt" ]; then
+            pip install -r /tmp/fanqie-radar/requirements.txt
+          fi
+
+      - name: Rotate yesterday snapshot and scrape today's rankings
+        run: |
+          mkdir -p ./data
+          if [ -f "./data/today.json" ]; then
+            cp ./data/today.json ./data/yesterday.json
+          fi
+          python /tmp/fanqie-radar/main.py \
+            --channels male,female,short \
+            --ranks new,surge,read \
+            --output ./data/today.json
+
+      - name: Commit and push updated JSON snapshots
+        run: |
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add ./data/
+          git diff --quiet && git diff --staged --quiet || (git commit -m "chore: update fanqie radar snapshots $(date +'%Y-%m-%d')" && git push)
